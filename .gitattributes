@@ -1,6 +1,5 @@
 # LFS rule for all files inside the folder (added by git lfs track)
 riscv-vp/** filter=lfs diff=lfs merge=lfs -text
-
 # MANUAL FIX: Exclude Git configuration files from LFS tracking
 riscv-vp/.gitignore -filter
 riscv-vp/.gitlab-ci.yml -filter
