@@ -129,7 +129,13 @@ struct CLINT : public clint_if, public sc_core::sc_module {
 	}
 
 	void transport(tlm::tlm_generic_payload &trans, sc_core::sc_time &delay) {
+/*spandan----------------------------------------------*/
+#if defined(QEMU)
+		delay += sc_core::SC_ZERO_TIME;
+#else
 		delay += 2 * clock_cycle;
+#endif
+/*spandan----------------------------------------------*/
 
 		vp::mm::route("CLINT", register_ranges, trans, delay);
 	}

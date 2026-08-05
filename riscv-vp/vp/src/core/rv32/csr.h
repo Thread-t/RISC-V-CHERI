@@ -10,6 +10,9 @@
 #include "util/common.h"
 
 /*spandan--------------------------------------------------------------------*/
+// PC reset vector for QEMU
+#define PC_RESET_VECTOR 0x00001000
+
 //CHERI capability structure
 #define CAP_TOP 31
 #define CAP_BOT 0
@@ -23,7 +26,8 @@
 #define CAP_T_BOT 10
 #define CAP_L7 14
 #define CAP_IE 15
-#define CAP_OTYPE_TOP 19
+#define CAP_FLAG 19
+#define CAP_OTYPE_TOP 18
 #define CAP_OTYPE_BOT 16
 #define CAP_PERM_TOP 31
 #define CAP_PERM_BOT 20
@@ -38,11 +42,23 @@
 #define ADDR_BITS 32
 #define CAP_LEN 64
 #define REG_FIELD_LEN 5
-#define MAX_CAP_ADDR 0xF8000000  //Max value of top in 32 bits, max allocable address is 1 less
+#define CAP_FLAGS_WIDTH 1
+#define MAX_CAP_ADDR 0xFFFFFFFF  //Max value of top in 32 bits, max allocable address is 1 less
+								 //If top is 33 bits, this is same as max allocable address
 #define MAX_CAP_OTYPE (0b1 << (CAP_OTYPE_TOP - CAP_OTYPE_BOT + 1)) //Max value of otype is 1 less than this
-#define E_MAX 25 //Max value of Exponent
+#define E_MAX 26 //Max value of Exponent
 #define MIN_INSTR_BYTES 4 //Considering 32 bit instructions only
 /*spandan--------------------------------------------------------------------*/
+
+/*spandan: default CHERI metadata---------------------------------*/
+// Initial mode is always set to INTEGER, not PURECAP
+// Initial flag is set to 0, the flag is not indicating mode
+// Intended mode is always purecap. For TESTRIG, mode switches when first CHERI instruction is executed
+#define NULL_CAP (0b0 << CAP_PERM_BOT) | (0b0 << CAP_FLAG) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
+				 (0b1 << CAP_L7) | (0b0 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | (0b0 << CAP_B_BOT) | 0b10
+#define INF_CAP (0b111111111111 << CAP_PERM_BOT) | (0b0 << CAP_FLAG) | (Unsealed << CAP_OTYPE_BOT) | \
+				(0b1 << CAP_IE) | (0b1 << CAP_L7) | (0b0 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | (0b0 << CAP_B_BOT) | 0b10
+/*spandan---------------------------------------------------------*/
 
 namespace rv32 {
 
@@ -50,8 +66,9 @@ namespace rv32 {
 //CHERI otypes
 enum Otypes {
 	Unsealed = MAX_CAP_OTYPE - 1,
-	Sealed = Unsealed - 1,
-	Sentry = Unsealed - 2,
+	Sealed = Unsealed - 1, // Sealed is used as Sentry
+	// Sentry = Unsealed - 2,
+	Reserved = Unsealed - 2,
 };
 
 //CHERI hardware permissions
@@ -164,7 +181,7 @@ inline bool is_valid_privilege_level(PrivilegeLevel mode) {
 
 /*spandan--------------------------------------------------------------------*/
 inline void cheri_exceptions(unsigned exceptioncode, uint32_t xtval) {
-	uint8_t reg_ident = BIT_SLICE( (xtval), CAP_ID_TOP, CAP_ID_BOT);
+	uint8_t reg_ident = BIT_SLICE( (xtval), CAP_ID_TOP, CAP_ID_BOT );
 	auto iter = regIdent.find(reg_ident);
 	std::string err_msg;
 
@@ -241,19 +258,20 @@ inline void cheri_exceptions(unsigned exceptioncode, uint32_t xtval) {
 
 	else err_msg = "[ISS] Unknown register took CHERI exception code: " + std::to_string(exceptioncode);
 
-	throw std::runtime_error(err_msg);
+	std::cout << err_msg << std::endl; //Execution should not stop
 }
 /*spandan--------------------------------------------------------------------*/
 
 struct csr_32 {
 	uint32_t reg = 0;
 
-	/*spandan------------------------------------------------------------------*/
-	uint32_t cheri = (0b10000000000 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
-					 (0b1 << CAP_L7) | (0b1111 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | 0b1;
+	
+	/*spandan------------------------------------------------------------------
+	uint32_t cheri = (0b0 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | (0b1 << CAP_L7) | \
+				 	 (0b0 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | (0b0 << CAP_B_BOT) | 0b10;
 
 	bool tag = false;
-	/*spandan------------------------------------------------------------------*/
+	spandan------------------------------------------------------------------*/
 };
 
 struct csr_misa {
@@ -302,10 +320,19 @@ struct csr_misa {
 		N = 1 << 13,
 		S = 1 << 18,
 		U = 1 << 20,
+		XCHERI = 1 << 21,
 	};
 
 	void init() {
-		fields.extensions = I | M | A | F | C | N | U | S;  // IMACF + NUS
+#if defined(TESTRIG) && !defined(QEMU)  //sayak: port
+		// I + NUS and XCHERI activated only
+		// N for user interrupts, S for supervisor mode, U for user mode, XCHERI for CHERI instructions
+		fields.extensions = I | N | U | S | XCHERI;  
+#else
+		// Zephyr has compressed instructions even when turned off in the build
+		// Zephyr also needs the M extension
+		fields.extensions = I | M | A | F | C | N | U | S | XCHERI;  // IMACF_XCHERI + NUS
+#endif
 		fields.wiri = 0;
 		fields.mxl = 1;  // RV32
 	}
@@ -316,6 +343,7 @@ constexpr unsigned A_ISA_EXT = csr_misa::A;
 constexpr unsigned F_ISA_EXT = csr_misa::F;
 constexpr unsigned D_ISA_EXT = csr_misa::D;
 constexpr unsigned C_ISA_EXT = csr_misa::C;
+constexpr unsigned CHERI_ISA_EXT = csr_misa::XCHERI;
 
 struct csr_mvendorid {
 	union {
@@ -366,8 +394,8 @@ struct csr_mtvec {
 	};
 
 	/*spandan------------------------------------------------------------------*/
-	uint32_t cheri = (0b111111111101 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
-					 (0b1 << CAP_L7) | (0b1111 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | 0b1;
+	uint32_t cheri = (0b111111111111 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
+		  			 (0b1 << CAP_L7) | (0b0 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | (0b0 << CAP_B_BOT) | 0b10;
 
 	bool tag = true;
 	/*spandan------------------------------------------------------------------*/
@@ -439,8 +467,8 @@ struct csr_mepc {
 	};
 
 	/*spandan------------------------------------------------------------------*/
-	uint32_t cheri = (0b111111111101 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
-					 (0b1 << CAP_L7) | (0b1111 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | 0b1;
+	uint32_t cheri = (0b111111111111 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
+		  			 (0b1 << CAP_L7) | (0b0 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | (0b0 << CAP_B_BOT) | 0b10;
 
 	bool tag = true;
 	/*spandan------------------------------------------------------------------*/
@@ -847,13 +875,13 @@ struct csr_table {
 	csr_32 medeleg;
 	csr_32 mideleg;
 	csr_mie mie;
-	csr_mtvec mtvec;
-	csr_32 mtdc; //spandan
+	csr_mtvec mtvec; //spandan : mtvec extended to mtcc
+	csr_mtvec mtdc; //spandan : mtdc created
 	csr_mcounteren mcounteren;
 	csr_mcountinhibit mcountinhibit;
 
-	csr_32 mscratch;
-	csr_mepc mepc;
+	csr_mtvec mscratch; //spandan : mscratch extended to MscratchC
+	csr_mepc mepc; //spandan : mepc extended to mepcc
 	csr_mcause mcause;
 	csr_32 mtval;
 	csr_mip mip;
@@ -866,20 +894,20 @@ struct csr_table {
 	// some are required but have the same fields, hence the machine mode classes are used)
 	csr_32 sedeleg;
 	csr_32 sideleg;
-	csr_mtvec stvec;
-	csr_32 stdc; //spandan
+	csr_mtvec stvec; //spandan : stvec extended to stcc
+	csr_mtvec stdc; //spandan : stdc created
 	csr_mcounteren scounteren;
-	csr_32 sscratch;
-	csr_mepc sepc;
+	csr_mtvec sscratch; //spandan : sscratch extended to SscratchC
+	csr_mepc sepc; //spandan : sepc extended to sepcc
 	csr_mcause scause;
 	csr_32 stval;
 	csr_satp satp;
 
 	// user csrs (see above comment)
-	csr_mtvec utvec;
-	csr_32 utdc; //spandan
-	csr_32 uscratch;
-	csr_mepc uepc;
+	csr_mtvec utvec; //spandan : utvec extended to utcc
+	csr_mtvec utdc; //spandan : utdc created
+	csr_mtvec uscratch; //spandan : uscratch extended to UscratchC
+	csr_mepc uepc; //spandan : uepc extended to uepcc
 	csr_mcause ucause;
 	csr_32 utval;
 
@@ -963,6 +991,60 @@ struct csr_table {
 		auto it = register_mapping.find(addr);
 		ensure((it != register_mapping.end()) && "validate address before calling this function");
 		return *it->second;
+	}
+
+	// Reset csr for TestRIG
+	void reset() {
+#ifndef QEMU   //Sayak :port
+		mstatus.fields.uie = 1;
+		mstatus.fields.sie = 1;
+		mstatus.fields.wpri1 = 1;
+		mstatus.fields.mie = 1;
+		mstatus.fields.upie = 1;
+		mstatus.fields.spie = 1;
+		mstatus.fields.wpri2 = 1;
+		mstatus.fields.mpie = 1;
+		if (misa.has_user_mode_extension())
+			mstatus.fields.spp = 0;
+		else
+			mstatus.fields.spp = 1;
+		mstatus.fields.wpri3 = 2;
+		if (misa.has_user_mode_extension())
+			mstatus.fields.mpp = 0;
+		else
+			mstatus.fields.mpp = 3;
+		mstatus.fields.fs = 2;
+		mstatus.fields.xs = 2;
+		mstatus.fields.mprv = 1;
+		mstatus.fields.sum = 1;
+		mstatus.fields.mxr = 1;
+		mstatus.fields.tvm = 1;
+		mstatus.fields.tw = 1;
+		mstatus.fields.tsr = 1;
+		mstatus.fields.wpri4 = 8;
+		mstatus.fields.sd = 1;
+
+#else
+		mstatus.reg = 0;  // Sayak :port
+#endif
+
+		mtvec.reg = 0; mtvec.cheri = INF_CAP; mtvec.tag = true;
+		mtdc.reg = 0; mtdc.cheri = NULL_CAP; mtdc.tag = false;
+		mscratch.reg = 0; mscratch.cheri = NULL_CAP; mscratch.tag = false;
+		mepc.reg = 0; mepc.cheri = INF_CAP; mepc.tag = true;
+
+		stvec.reg = 0; stvec.cheri = INF_CAP; stvec.tag = true;
+		stdc.reg = 0; stdc.cheri = NULL_CAP; stdc.tag = false;
+		sscratch.reg = 0; sscratch.cheri = NULL_CAP; sscratch.tag = false;
+		sepc.reg = 0; sepc.cheri = INF_CAP; sepc.tag = true;
+
+		utvec.reg = 0; utvec.cheri = INF_CAP; utvec.tag = true;
+		utdc.reg = 0; utdc.cheri = NULL_CAP; utdc.tag = false;
+		uscratch.reg = 0; uscratch.cheri = NULL_CAP; uscratch.tag = false;
+		uepc.reg = 0; uepc.cheri = INF_CAP; uepc.tag = true;
+
+		mtval.reg = 0; stval.reg = 0; utval.reg = 0;
+		mcause.reg = 0; scause.reg = 0; ucause.reg = 0;
 	}
 };
 

@@ -1,0 +1,39 @@
+RAM Size: 256 MB
+Entry Point: 
+Memory Start Addr: 0x80000000
+Memory End Addr: 0x8fffffff
+Entry point from ELF: 0x80000000
+Entry point not available
+psp_check_free_mem:211: start: 00000000080067080
+psp_check_free_mem:212: end: 00000000090000000
+PikeOS (C) Copyright SYSGO GmbH, Germany
+ROM image build: devel-weiyan@racs15-070825-13:53
+Kernel build: D1.2-834, type:  noassert notrace up standard [gcc]
+ASP: "riscv_rv32" RV32AIMFC
+PSP build: D1.2-834
+PSP: "qemu-riscv" RISC-V RV32 on QEMU Virt Machine
+Features: RETAIL OPT UP TF(0)
+Configuration limits:
+  respart:    255
+  task:       255
+  thread:     511
+  timepart:   255
+  priority:   256
+  kprio:      32
+  interrupts: 54/1024
+  TP windows: 256
+  thr sstack: 4096 B
+  PI nesting: 4
+  Memory: 0x80000000 to 0x90000000
+Resource partition 0 kernel memory refill strategy: dynamic (on demand)
+Time stamp counter clock: 1000000 kHz, via system call
+System ticker: periodic mode, resolution 2000000 ns
+Time partition switch: 10000000 ns, watchdog timeout: 10000000 ns
+Time partition synchronization: default
+PSP startmode: 0
+PSP haltmode: 0
+Free memory: 259404 KiB
+PSSW +Ext. FPs +VirtSplit +Messages (Production), Build: D1.2-196
+Hello World, starting up.
+Hello PikeOS for MPU World, this is task 2, thread 0
+Hello PikeOS for MPU World, this is task 2, thread 0

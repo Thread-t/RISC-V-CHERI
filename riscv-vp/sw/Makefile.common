@@ -28,15 +28,13 @@ $(EXECUTABLE): $(OBJECTS)
 	$(LD) $(CXXFLAGS) $(CFLAGS) -o $@ $(LDFLAGS) $^ $(LDLIBS)
 
 %.o: %.S
-	$(CC) $(DEBUGFLAG) $(CPPFLAGS) $(ASFLAGS) -c $<
+	$(CC) $(CPPFLAGS) $(ASFLAGS) -c $<
 %.o: %.c
-	$(CC) $(DEBUGFLAG) $(CPPFLAGS) $(CFLAGS) -c $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $<
 %.o: %.cpp
-	$(CXX) $(DEBUGFLAG) $(CPPFLAGS) $(CXXFLAGS) -c $<
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $<
 
 ########################################################################
-vp_flags:
-	echo $(VP_FLAGS)
 
 sim: $(SIM_TARGET)
 sim-default: $(EXECUTABLE)

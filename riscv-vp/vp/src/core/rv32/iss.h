@@ -28,6 +28,14 @@
 #include <tlm_utils/tlm_quantumkeeper.h>
 #include <systemc>
 
+#include "rvfi-dii/rvfi_dii.h"
+
+#if defined(NOTAGROOT)
+#define BYTES_PER_TAG 8
+// #define TAG_BITS_PER_ROOT 128
+#endif
+
+
 namespace rv32 {
 
 /*spandan---------------------------------------------------------*/
@@ -182,19 +190,21 @@ struct ISS : public external_interrupt_target, public clint_interrupt_target, pu
 	uint32_t pc = 0;
 	uint32_t last_pc = 0;
 //spandan---------------------------------------------
-	uint32_t cpc = (0b111110010111 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
-				   (0b1 << CAP_L7) | (0b1111 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | 0b1;
+	uint32_t cpc = INF_CAP; 
 	bool pc_tag = true;
-	uint32_t clast_pc = (0b111110010111 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
-						(0b1 << CAP_L7) | (0b1111 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | 0b1;
-	bool last_pc_tag = true; 
+	
 	uint32_t pre_ddc = 0;
-	uint32_t cpre_ddc = (0b111111111101 << CAP_PERM_BOT) | (Unsealed << CAP_OTYPE_BOT) | (0b1 << CAP_IE) | \
-						(0b1 << CAP_L7) | (0b1111 << CAP_T_BOT) | (0b10 << CAP_TE_BOT) | 0b1;
+	uint32_t cpre_ddc = INF_CAP;
 	bool pre_ddc_tag = true;
 //spandan---------------------------------------------
+
+//spandan: TestRIG related registers------------------
+	   //std::shared_ptr<rvfi_dii_interface_t> rvfi_dii;
+	   //void set_rvfi_dii(std::shared_ptr<rvfi_dii_interface_t> iface);
+	   rvfi_dii_command_t rvfi_dii_input = {};
+       rvfi_dii_trace_t rvfi_dii_output = {};
+//spandan---------------------------------------------
 	bool trace = false;
-	bool instr_dmi = false; //spandan
 	bool shall_exit = false;
     bool ignore_wfi = false;
     bool error_on_zero_traphandler = false;
@@ -253,24 +263,27 @@ struct ISS : public external_interrupt_target, public clint_interrupt_target, pu
 	/*spandan------------------------------------------------------------*/
 	//CHERI
 	uint32_t get_base(uint32_t addr, uint32_t caps);
-	uint32_t get_top(uint32_t addr, uint32_t caps);
+	int64_t get_top(uint32_t addr, uint32_t caps);
 	uint32_t get_len(uint32_t addr, uint32_t caps);
 	uint32_t replace_bits(uint32_t source, uint8_t from, uint8_t to, uint32_t replacement);
 	bool set_offset(Capability cs1, int64_t rs2, bool setoffset);
 	Capability seal_cap(Capability cs1, Capability cs2);
 	Capability unseal_cap(Capability cs1, Capability cs2);
 	bool cap_inbounds(Capability cs);
-	SetBound_Ret set_bounds(Capability cs, uint32_t len, SetBound_flag choice);
+	SetBound_Ret set_bounds(Capability cs, uint64_t len, SetBound_flag choice);
 	Capability build_cap(Capability cs1, Capability cs2);
+	Capability legalize_epcc(Capability cs);
+	Capability legalize_tcc(Capability tcc, Capability cs);
 	Capability get_scr(uint8_t scr);
-	void set_scr(uint8_t scr, Capability cs);
+	bool set_scr(uint8_t scr, Capability cs);
 	void check_jalr_exceptions(uint32_t regnum, Capability cs1, int32_t imm);
 	void check_jal_exceptions(uint32_t regnum, Capability cd, int32_t imm);
 	void check_ltags_exceptions(uint32_t regnum, Capability cs1);
-	void check_clc_exceptions(uint32_t regnum, Capability cs1, int32_t imm);
-	void check_dataload_exceptions(uint32_t regnum, Capability cs1, uint8_t size, int32_t imm);
-	void check_datastore_exceptions(uint32_t regnum, Capability cs1, uint8_t size, int32_t imm);
-	void check_csc_exceptions(uint32_t regnum1, uint32_t regnum2, Capability cs1, Capability cs2, int32_t imm);
+	void check_fetch_exceptions(uint32_t regnum, Capability cs);
+	void check_clc_exceptions(uint32_t regnum, Capability cs1, int64_t imm);
+	void check_dataload_exceptions(uint32_t regnum, Capability cs1, uint8_t size, int64_t imm);
+	void check_datastore_exceptions(uint32_t regnum, Capability cs1, uint8_t size, int64_t imm);
+	void check_csc_exceptions(uint32_t regnum1, uint32_t regnum2, Capability cs1, Capability cs2, int64_t imm);
 	void check_invoke_exceptions(uint32_t regnum1, uint32_t regnum2, Capability cs1, Capability cs2);
 	/*spandan------------------------------------------------------------*/
 
@@ -282,6 +295,7 @@ struct ISS : public external_interrupt_target, public clint_interrupt_target, pu
 
     void insert_breakpoint(uint64_t) override;
     void remove_breakpoint(uint64_t) override;
+	void reset_core(); //spandan
 
 	uint64_t get_hart_id() override;
 
@@ -323,25 +337,139 @@ struct ISS : public external_interrupt_target, public clint_interrupt_target, pu
 	template <unsigned Alignment, bool isLoad>
 	inline void trap_check_addr_alignment(uint32_t addr) {
 		if (unlikely(addr % Alignment)) {
+#if defined(NOTAGROOT)
+			std::cout << "[ISS] Warn: Address misaligned" << std::endl;
+#endif
 			raise_trap(isLoad ? EXC_LOAD_ADDR_MISALIGNED : EXC_STORE_AMO_ADDR_MISALIGNED, addr);
 		}
 	}
 
 	inline void execute_amo(Instruction &instr, std::function<int32_t(int32_t, int32_t)> operation) {
+		Capability cs1;
+		int64_t offset;
 		uint32_t addr = regs[instr.rs1()];
+		//spandan : effective address changes for TestRIG
+		uint64_t effective_addr = static_cast<uint64_t>(addr);
+
+		if (BIT_SINGLE(cpc, CAP_FLAG) == 0) {
+			cs1.addr = pre_ddc;
+			cs1.caps = cpre_ddc;
+			cs1.tag = pre_ddc_tag;
+			offset = static_cast<int64_t>(addr) - static_cast<int64_t>(cs1.addr);
+		} else {
+			cs1.addr = regs[instr.rs1()];
+			cs1.caps = regs.cheri[instr.rs1()];
+			cs1.tag = ( BIT_SINGLE( (regs.tags), (instr.rs1()) ) > 0 );
+			offset = 0;
+		}
+
+		check_dataload_exceptions( 33, cs1, 4, offset );
 		trap_check_addr_alignment<4, false>(addr);
 		uint32_t data;
+#if defined(RISCV_VP)
+		if ((addr >= 0x80000000)  && (addr < 0x80010000)) 
+			{effective_addr -= 0x80000000; }
+		else effective_addr += 0x80000000;
+#endif
 		try {
-			data = mem->atomic_load_word(addr);
+			data = mem->atomic_load_word(effective_addr);
 		} catch (SimulationTrap &e) {
 			if (e.reason == EXC_LOAD_ACCESS_FAULT)
 				e.reason = EXC_STORE_AMO_ACCESS_FAULT;
 			throw e;
 		}
 		uint32_t val = operation(data, regs[instr.rs2()]);
-		mem->atomic_store_word(addr, val);
+        check_datastore_exceptions( 33, cs1, 4, offset );
+		mem->atomic_store_word(effective_addr, val);
 		regs[instr.rd()] = data;
+				/*spandan--------------------*/
+		//If target register is int, target register should not
+		//retain Capability properties 
+		regs.cheri[instr.rd()] = NULL_CAP;
+		regs.tags = UNSET_BIT( (regs.tags), (instr.rd()) );
+		/*spandan--------------------*/
+
+#ifdef TESTRIG
+		rvfi_dii_output.rvfi_dii_rd_addr = static_cast<uint8_t>(instr.rd());
+		rvfi_dii_output.rvfi_dii_rs1_addr = static_cast<uint8_t>(instr.rs1());
+		rvfi_dii_output.rvfi_dii_rs2_addr = static_cast<uint8_t>(instr.rs2());
+		rvfi_dii_output.rvfi_dii_rd_wdata = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rd()]));
+		rvfi_dii_output.rvfi_dii_rs1_data = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rs1()]));
+		rvfi_dii_output.rvfi_dii_rs2_data = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rs2()]));
+		rvfi_dii_output.rvfi_dii_mem_addr = static_cast<uint64_t>(addr);
+		rvfi_dii_output.rvfi_dii_mem_wmask = 0b00001111;
+		rvfi_dii_output.rvfi_dii_mem_wdata = static_cast<uint64_t>(val);
+		rvfi_dii_output.rvfi_dii_mem_rmask = 0b00001111;
+		rvfi_dii_output.rvfi_dii_mem_rdata = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rd()]));
+#endif
 	}
+/*spandan: Implemented execute_amo according to CHERI-----------------------------*/
+
+/*spandan-------------------------------------------------------------------------*/
+inline void execute_amo_cap(Instruction &instr, std::function<Capability(Capability, Capability)> operation) {
+		Capability cs1, cs2;
+		int64_t offset;
+		uint32_t addr = regs[instr.rs1()];
+
+		//spandan : effective address changes for TestRIG
+		uint64_t effective_addr = static_cast<uint64_t>(addr);
+
+if (BIT_SINGLE(cpc, CAP_FLAG) == 0) {
+		cs1.addr = pre_ddc;
+		cs1.caps = cpre_ddc;
+		cs1.tag = pre_ddc_tag;
+		offset = static_cast<int64_t>(addr) - static_cast<int64_t>(cs1.addr);
+} else {
+		cs1.addr = regs[instr.rs1()];
+		cs1.caps = regs.cheri[instr.rs1()];
+		cs1.tag = ( BIT_SINGLE( (regs.tags), (instr.rs1()) ) > 0 );
+		offset = 0;
+}
+
+		check_clc_exceptions( 33, cs1, offset );
+		trap_check_addr_alignment<4, false>(addr);
+		Capability data;
+
+#if defined(RISCV_VP)
+		if ((addr >= 0x80000000)  && (addr < 0x80010000)) 
+			{effective_addr -= 0x80000000; }
+		else effective_addr += 0x80000000;
+#endif
+		try {
+			data = mem->atomic_load_cap(effective_addr);
+		} catch (SimulationTrap &e) {
+			if (e.reason == EXC_LOAD_ACCESS_FAULT)
+				e.reason = EXC_STORE_AMO_ACCESS_FAULT;
+			throw e;
+		}
+		cs2.addr = regs[instr.rs2()];
+		cs2.caps = regs.cheri[instr.rs2()];
+		cs2.tag = ( BIT_SINGLE( (regs.tags), (instr.rs2()) ) > 0 );
+		Capability val = operation(data, cs2);
+	
+		check_csc_exceptions( 33, (instr.rs2()), cs1, val, offset );
+		mem->atomic_store_cap(effective_addr, val);
+		regs[instr.rd()] = data.addr;
+		regs.cheri[instr.rd()] = data.caps;
+		if (data.tag) regs.tags = SET_BIT( (regs.tags), (instr.rd()) );
+		else regs.tags = UNSET_BIT( (regs.tags), (instr.rd()) );
+
+#ifdef TESTRIG
+		rvfi_dii_output.rvfi_dii_rd_addr = static_cast<uint8_t>(instr.rd());
+		rvfi_dii_output.rvfi_dii_rs1_addr = static_cast<uint8_t>(instr.rs1());
+		rvfi_dii_output.rvfi_dii_rs2_addr = static_cast<uint8_t>(instr.rs2());
+		rvfi_dii_output.rvfi_dii_rd_wdata = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rd()]));
+		rvfi_dii_output.rvfi_dii_rs1_data = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rs1()]));
+		rvfi_dii_output.rvfi_dii_rs2_data = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rs2()]));
+		rvfi_dii_output.rvfi_dii_mem_addr = static_cast<uint64_t>(addr);
+		rvfi_dii_output.rvfi_dii_mem_wmask = 0b00001111;
+		rvfi_dii_output.rvfi_dii_mem_wdata = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rs2()]));
+		rvfi_dii_output.rvfi_dii_mem_rmask = 0b00001111;
+		rvfi_dii_output.rvfi_dii_mem_rdata = static_cast<uint64_t>(static_cast<uint32_t>(regs[instr.rd()]));
+#endif
+	}
+/*spandan-------------------------------------------------------------------------*/
+
 
 	inline bool m_mode() {
 		return prv == MachineMode;

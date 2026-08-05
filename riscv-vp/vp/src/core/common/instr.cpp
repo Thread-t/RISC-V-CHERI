@@ -364,10 +364,9 @@ constexpr uint32_t CGETHIGH_MASK = 0xfff0707f;
 constexpr uint32_t CGETHIGH_ENCODING = 0xff70005b;
 constexpr uint32_t CGETTOP_MASK = 0xfff0707f;
 constexpr uint32_t CGETTOP_ENCODING = 0xff80005b;
-
-/* --------- sayak  <creation of mask>-----------
-constexpr uint32_t CFROMPTR_MASK = 0xfe00707f;
-constexpr uint32_t CFROMPTR_ENCODING = 0x2600005b; */
+//Deprecated instructions
+constexpr uint32_t CGETADDR_MASK = 0xfff0707f;
+constexpr uint32_t CGETADDR_ENCODING = 0xfef0005b;
 
 //Capability modification
 constexpr uint32_t CSEAL_MASK = 0xfe00707f;
@@ -408,6 +407,13 @@ constexpr uint32_t CSEALENTRY_ENCODING = 0xff10005b;
 //Pointer arithmetic
 constexpr uint32_t CMOVE_MASK = 0xfff0707f;
 constexpr uint32_t CMOVE_ENCODING = 0xfea0005b;
+//Deprecated instructions
+constexpr uint32_t CFROMPTR_MASK = 0xfe00707f;
+constexpr uint32_t CFROMPTR_ENCODING = 0x2600005b;
+constexpr uint32_t CTOPTR_MASK = 0xfe00707f;
+constexpr uint32_t CTOPTR_ENCODING = 0x2400005b;
+constexpr uint32_t CSUB_MASK = 0xfe00707f;
+constexpr uint32_t CSUB_ENCODING = 0x2800005b;
 
 //Pointer comparison
 constexpr uint32_t CTESTSUBSET_MASK = 0xfe00707f;
@@ -773,7 +779,6 @@ std::array<const char *, Opcode::NUMBER_OF_INSTRUCTIONS> Opcode::mappingStr = {
 	"CGETFLAGS",
 	"CGETHIGH",
 	"CGETTOP",
-	//"CFROMPTR", Sayak
 
 	//Capability modification
 	"CSEAL",
@@ -842,6 +847,12 @@ std::array<const char *, Opcode::NUMBER_OF_INSTRUCTIONS> Opcode::mappingStr = {
 	"SWDDC",
 	"SCCAP",
 	"SCDDC",
+
+	//Deprecated instructions
+	"CGETADDR",
+	"CFROMPTR",
+	"CTOPTR",
+	"CSUB",
 /*spandan-----------------------------------------------------*/
 };
 
@@ -961,7 +972,6 @@ Opcode::Type Opcode::getType(Opcode::Mapping mapping) {
 		case CGETFLAGS:
 		case CGETHIGH:
 		case CGETTOP:
-		//case CFROMPTR: //Sayak
 		case CSEAL:
 		case CUNSEAL:
 		case CANDPERM:
@@ -1008,6 +1018,11 @@ Opcode::Type Opcode::getType(Opcode::Mapping mapping) {
 		case SWDDC:
 		case SCCAP:
 		case SCDDC:
+		//Deprecated instructions
+		case CGETADDR:
+		case CFROMPTR:
+		case CTOPTR:
+		case CSUB:
 		/*spandan---------------------------------------------*/
 			return Type::R;
 		case JALR:
@@ -1193,17 +1208,12 @@ struct InstructionFactory {
 	static T CGETTOP(unsigned rd, unsigned cs1) {
 		return T(((rd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((0x18) << 20) | 91 | (0 << 12) | (127 << 25));
 	}
-	
-	/*static T CFROMPTR(unsigned cd, unsigned cs1, unsigned rs2) {
-    return T(
-        ((cd & 0x1f) << 7)    |  // cd → bits 7–11    // & 0x1f to ensure only fetch 5 bits
-        ((cs1 & 0x1f) << 15)  |  // cs1 → bits 15–19  // & 0x1f to ensure only fetch 5 bits
-        ((rs2 & 0x1f) << 20)  |  // rs2 → bits 20–24  // & 0x1f to ensure only fetch 5 bits
-        (0x0 << 12)           |  // funct3 → bits 12–14 (constant)
-        (0x13 << 25)          |  // funct7 → bits 25–31 (constant)
-        0x5b                     // opcode → bits 0–6 (constant)
-            );
-	}*/ //----- Sayak ----
+
+	// Deprecated instruction-----------------------------------------------------------------------------------
+	static T CGETADDR(unsigned rd, unsigned cs1) {
+		return T(((rd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((0xf) << 20) | 91 | (0 << 12) | (127 << 25));
+	}
+	// Deprecated instruction-----------------------------------------------------------------------------------
 
 	static T CSEAL(unsigned cd, unsigned cs1, unsigned cs2) {
 		return T(((cd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((cs2 & 0x1f) << 20) | 91 | (0 << 12) | ((0xb) << 25));
@@ -1276,6 +1286,20 @@ struct InstructionFactory {
 	static T CMOVE(unsigned cd, unsigned cs1) {
 		return T(((cd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((0xa) << 20) | 91 | (0 << 12) | (127 << 25));
 	}
+
+	// Deprecated instruction-----------------------------------------------------------------------------------
+	static T CFROMPTR(unsigned cd, unsigned cs1, unsigned rs2) {
+		return T(((cd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((rs2 & 0x1f) << 20) | 91 | (0 << 12) | ((0x13) << 25));
+	}
+
+	static T CTOPTR(unsigned rd, unsigned cs1, unsigned cs2) {
+		return T(((rd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((cs2 & 0x1f) << 20) | 91 | (0 << 12) | ((0x12) << 25));
+	}
+
+	static T CSUB(unsigned rd, unsigned cs1, unsigned cs2) {
+		return T(((rd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((cs2 & 0x1f) << 20) | 91 | (0 << 12) | ((0x14) << 25));
+	}
+	// Deprecated instruction-----------------------------------------------------------------------------------
 
 	static T CTESTSUBSET(unsigned rd, unsigned cs1, unsigned cs2) {
 		return T(((rd & 0x1f) << 7) | ((cs1 & 0x1f) << 15) | ((cs2 & 0x1f) << 20) | 91 | (0 << 12) | ((0x20) << 25));
@@ -1728,8 +1752,13 @@ Opcode::Mapping expand_compressed(Instruction &instr, Compressed::Opcode op, Arc
 			return LD;
 
 		case C_FLW:
+		if (instr.get_capmode()) {
+			instr = InstructionFactory::LD(instr.c_rs2_small(), instr.c_rd_small(), C_LD_UIMM(instr.data()));
+			return LD;
+		} else {
 			instr = InstructionFactory::FLW(instr.c_rs2_small(), instr.c_rd_small(), C_LW_UIMM(instr.data()));
 			return FLW;
+		}
 
 		case C_FLD:
 			instr = InstructionFactory::FLD(instr.c_rs2_small(), instr.c_rd_small(), C_LD_UIMM(instr.data()));
@@ -1744,8 +1773,13 @@ Opcode::Mapping expand_compressed(Instruction &instr, Compressed::Opcode op, Arc
 			return SD;
 
 		case C_FSW:
+		if (instr.get_capmode()) {
+			instr = InstructionFactory::SD(instr.c_rd_small(), instr.c_rs2_small(), C_SD_UIMM(instr.data()));
+			return SD;
+		} else {
 			instr = InstructionFactory::FSW(instr.c_rd_small(), instr.c_rs2_small(), C_SW_UIMM(instr.data()));
 			return FSW;
+		}
 
 		case C_FSD:
 			instr = InstructionFactory::FSD(instr.c_rd_small(), instr.c_rs2_small(), C_SD_UIMM(instr.data()));
@@ -1755,8 +1789,13 @@ Opcode::Mapping expand_compressed(Instruction &instr, Compressed::Opcode op, Arc
 			unsigned n = C_ADDI4SPN_NZUIMM(instr.data());
 			if (n == 0)
 				return UNDEF;
-			instr = InstructionFactory::ADDI(instr.c_rs2_small(), 2, n);
-			return ADDI;
+			if (instr.get_capmode()) {
+				instr = InstructionFactory::CINCOFFSETIMM(instr.c_rs2_small(), 2, n);
+				return CINCOFFSETIMM;
+			} else {
+				instr = InstructionFactory::ADDI(instr.c_rs2_small(), 2, n);
+				return ADDI;	
+			}
 		}
 
 		case C_ADDI:
@@ -1781,8 +1820,13 @@ Opcode::Mapping expand_compressed(Instruction &instr, Compressed::Opcode op, Arc
 			auto n = C_ADDI16SP_NZIMM(instr.data());
             if (n == 0)
                 return UNDEF;	// reserved
-			instr = InstructionFactory::ADDI(2, 2, n);
-			return ADDI;
+			if (instr.get_capmode()) {
+				instr = InstructionFactory::CINCOFFSETIMM(2, 2, n);
+				return CINCOFFSETIMM;
+			} else {
+				instr = InstructionFactory::ADDI(2, 2, n);
+				return ADDI;
+			}
 		}
 
 		case C_LUI: {
@@ -1846,8 +1890,13 @@ Opcode::Mapping expand_compressed(Instruction &instr, Compressed::Opcode op, Arc
 			return LD;
 
 		case C_FLWSP:
+		if (instr.get_capmode()) {
+			instr = InstructionFactory::LD(instr.c_rd(), 2, C_LDSP_UIMM(instr.data()));
+			return LD;
+		} else {
 			instr = InstructionFactory::FLW(instr.c_rd(), 2, C_LWSP_UIMM(instr.data()));
 			return FLW;
+		}
 
 		case C_FLDSP:
 			instr = InstructionFactory::FLD(instr.c_rd(), 2, C_LDSP_UIMM(instr.data()));
@@ -1862,8 +1911,13 @@ Opcode::Mapping expand_compressed(Instruction &instr, Compressed::Opcode op, Arc
 			return SD;
 
 		case C_FSWSP:
+		if (instr.get_capmode()) {
+			instr = InstructionFactory::SD(2, instr.c_rs2(), C_SDSP_UIMM(instr.data()));
+			return SD;
+		} else {
 			instr = InstructionFactory::FSW(2, instr.c_rs2(), C_SWSP_UIMM(instr.data()));
 			return FSW;
+		}
 
 		case C_FSDSP:
 			instr = InstructionFactory::FSD(2, instr.c_rs2(), C_SDSP_UIMM(instr.data()));
@@ -1969,8 +2023,6 @@ Opcode::Mapping Instruction::decode_normal(Architecture arch) {
 									MATCH_AND_RETURN_INSTR(CGETBASE);
 								case RS2_CGETTOP:
 									MATCH_AND_RETURN_INSTR(CGETTOP);
-								/*case RS2_CFROMPTR:
-									MATCH_AND_RETURN_INSTR(CFROMPTR);*/ //----sayak ----
 								case RS2_CGETLEN:
 									MATCH_AND_RETURN_INSTR(CGETLEN);
 								case RS2_CGETTAG:
@@ -2001,6 +2053,8 @@ Opcode::Mapping Instruction::decode_normal(Architecture arch) {
 									MATCH_AND_RETURN_INSTR(CREPALIGNMASK);
 								case RS2_LOADTAGS:
 									MATCH_AND_RETURN_INSTR(CLOADTAGS);
+								case RS2_CGETADDR: // Deprecated instruction
+									MATCH_AND_RETURN_INSTR(CGETADDR);
 							}
 							break;
 						
@@ -2058,6 +2112,13 @@ Opcode::Mapping Instruction::decode_normal(Architecture arch) {
 
 						case F7_SETEQUALEXACT:
 							MATCH_AND_RETURN_INSTR(CSETEQUALEXACT);
+// Deprecated instructions
+						case F7_CFROMPTR:
+							MATCH_AND_RETURN_INSTR(CFROMPTR);
+						case F7_CTOPTR:
+							MATCH_AND_RETURN_INSTR(CTOPTR);
+						case F7_CSUB:
+							MATCH_AND_RETURN_INSTR(CSUB);
 					}
 					break;
 			}

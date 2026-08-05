@@ -5,6 +5,3 @@ int sum(int end) {
 	}
 	return ans;
 }
-
-
-

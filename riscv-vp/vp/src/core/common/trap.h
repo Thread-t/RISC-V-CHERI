@@ -32,6 +32,8 @@ enum ExceptionCode {
 	EXC_LOAD_PAGE_FAULT = 13,
 	EXC_STORE_AMO_PAGE_FAULT = 15,
 
+	EXC_CHERI = 0x1c, //spandan
+
 /*spandan--------------------------------*/
 	// CHERI exception codes
 	EXC_NONE = 0x00,

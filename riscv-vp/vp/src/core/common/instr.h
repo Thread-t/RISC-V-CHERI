@@ -249,6 +249,7 @@ enum Parts {
 	RS2_CGETFLAGS = 0x7,
 	RS2_CGETHIGH = 0x17,
 	RS2_CGETTOP = 0x18,
+	RS2_CGETADDR = 0xf, //deprecated
 	RS2_CLEARTAG = 0xb,
 	RS2_SEALENTRY = 0x11,
 	RS2_MOVE = 0xa,
@@ -299,6 +300,9 @@ enum Parts {
 	F7_CSEAL = 0x1f,
 	F7_TESTSUBSET = 0x20,
 	F7_SETEQUALEXACT = 0x21,
+	F7_CFROMPTR = 0x13, //deprecated
+	F7_CTOPTR = 0x12, //deprecated
+	F7_CSUB = 0x14, //deprecated
 /*spandan-----------------------------------------*/
 };
 
@@ -505,7 +509,6 @@ enum Mapping {
 	CGETFLAGS,
 	CGETHIGH,
 	CGETTOP,
-	//CFROMPTR, // Sayak:
 	CSEAL,
 	CUNSEAL,
 	CANDPERM,
@@ -554,6 +557,11 @@ enum Mapping {
 	SWDDC,
 	SCCAP,
 	SCDDC,
+//Deprecated instructions
+	CGETADDR,
+	CFROMPTR,
+	CTOPTR,
+	CSUB,
 /*spandan-----------------------------*/
 
 	NUMBER_OF_INSTRUCTIONS
@@ -577,6 +585,9 @@ extern std::array<const char*, 32> regnamePrettyStr;
 Type getType(Mapping mapping);
 }  // namespace Opcode
 
+/*spandan--------------------------------------*/
+#define TOP_TWO(top) ((top >> 31) & 0x3)
+/*spandan--------------------------------------*/
 #define BIT_RANGE(instr, upper, lower) (instr & (((1 << (upper - lower + 1)) - 1) << lower))
 #define BIT_SLICE(instr, upper, lower) (BIT_RANGE(instr, upper, lower) >> lower)
 #define BIT_SINGLE(instr, pos) (instr & (1 << pos))
@@ -592,9 +603,9 @@ Type getType(Mapping mapping);
 /*spandan--------------------------------------------------------*/
 
 struct Instruction {
-	Instruction() : instr(0) {}
+	Instruction() : instr(0), capmode(false) {} //sayak: port
 
-	Instruction(uint32_t instr) : instr(instr) {}
+	Instruction(uint32_t instr) : instr(instr), capmode(false) {} //sayak: port
 
 	inline uint32_t quadrant() {
 		return instr & 0x3;
@@ -678,6 +689,14 @@ struct Instruction {
 	}
 
 /*spandan-----------------------------------------------*/
+	inline void set_capmode(bool mode) {
+		capmode = mode;
+	}
+
+	inline bool get_capmode() {
+		return capmode;
+	}
+
 	inline int32_t inspect2() {
 		return (BIT_RANGE(instr, 24, 20) >> 20);
 	}
@@ -756,6 +775,13 @@ struct Instruction {
 		return BIT_RANGE(instr, 31, 20) >> 20;
 	}
 
+/*spandan--------------------------------------------*/
+//Required for CSETBOUNDSIMM
+	inline uint32_t unsigned_I_imm() {
+		return ((static_cast<uint32_t>(instr) >> 20) & 0xFFF);
+	}
+/*spandan--------------------------------------------*/
+
 	inline int32_t S_imm() {
 		return (BIT_RANGE(instr, 31, 25) >> 20) | (BIT_RANGE(instr, 11, 7) >> 7);
 	}
@@ -792,6 +818,7 @@ struct Instruction {
    private:
 	// use signed variable to have correct sign extension in immediates
 	int32_t instr;
+	bool capmode; //sayak: port <to indicate pure capability mode>
 };
 
 #endif  // RISCV_ISA_INSTR_H

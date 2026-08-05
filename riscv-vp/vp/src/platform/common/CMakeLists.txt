@@ -8,6 +8,7 @@ add_library(platform-common
 		slip.cpp
 		uart.cpp
 		options.cpp
+		ai_accelerator.cpp
 		${HEADERS})
 
 target_include_directories(platform-common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
