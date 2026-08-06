@@ -21,6 +21,9 @@ public:
 	static constexpr uint32_t REG_RESULT_ADDR = 0x14;
 	static constexpr uint32_t REG_A0_ADDR = 0x20;
 	static constexpr uint32_t REG_B0_ADDR = 0x60;
+	static constexpr uint32_t REG_C0_ADDR = 0xA0;
+	static constexpr uint32_t SCRATCHPAD_WORDS = 16;
+	static constexpr uint32_t MATRIX_TILE_SIZE = 4;
 
 	interrupt_gateway *plic;
 	tlm_utils::simple_target_socket<AIAccelerator> tsock;
@@ -33,6 +36,8 @@ private:
 	void transport(tlm::tlm_generic_payload &, sc_core::sc_time &);
 	void register_access_callback(const vp::map::register_access_t &);
 	void MAC();
+	void run_dot_product();
+	void run_blocked_matmul();
 	void reset_state();
 
 	uint32_t irq;
@@ -42,12 +47,13 @@ private:
 	Register irq_status = 0;
 	Register len = 0;
 	Register result = 0;
-	// A and B are the input vectors for the Simple MAC operation. 
-	//Each vector has a maximum length of 16 elements.
-	std::array<Register, 16> a{};
-	std::array<Register, 16> b{};
+	uint32_t pending_op = 0;
+	// The scratchpad banks hold a fixed 4x4 tile for the blocked GEMM engine.
+	std::array<Register, SCRATCHPAD_WORDS> a{};
+	std::array<Register, SCRATCHPAD_WORDS> b{};
+	std::array<Register, SCRATCHPAD_WORDS> c{};
 
-	// start event is used to trigger the MAC operation when the start bit in the control register is set.
+	// start event is used to trigger the operation when the control register requests it.
 	sc_core::sc_event start_event;
 	// router is used to map the registers of the AI Accelerator to their respective addresses.
 	vp::map::LocalRouter router = {"AI-ACCEL"};
